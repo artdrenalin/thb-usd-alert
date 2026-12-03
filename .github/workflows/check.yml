@@ -3,12 +3,12 @@ name: Check USD/THB rate
 on:
   schedule:
     - cron: "8,23,38,53 * * * *"  # ทุก 15 นาที (เลี่ยงนาทีลงตัวที่ GitHub คนใช้เยอะ)
-  workflow_dispatch:
+  workflow_dispatch:           # cron-job.org สั่งรันผ่านช่องนี้ทุก 15 นาที (ตารางเวลาของ GitHub ไม่ทำงานในบัญชีนี้)
     inputs:
       test:
-        description: "ส่งข้อความทดสอบไป Telegram"
+        description: "ส่งข้อความทดสอบไป Telegram (ติ๊กเพื่อทดสอบ / ไม่ติ๊ก = เช็กเรตปกติ)"
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: write
