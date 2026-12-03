@@ -40,16 +40,28 @@ def get_mid_rate() -> tuple[float, str]:
     return float(d["rates"]["THB"]), "open.er-api.com (อัปเดตวันละครั้ง)"
 
 
-def send_telegram(text: str) -> None:
+def send_telegram(text: str, silent: bool = False) -> None:
     token = os.environ.get("TELEGRAM_BOT_TOKEN")
     chat_id = os.environ.get("TELEGRAM_CHAT_ID")
     if not token or not chat_id:
-        print("[no Telegram secrets] would send:\n" + text)
+        print(f"[no Telegram secrets] would send{' (silent)' if silent else ''}:\n" + text)
         return
-    data = urllib.parse.urlencode({"chat_id": chat_id, "text": text}).encode()
+    data = urllib.parse.urlencode({"chat_id": chat_id, "text": text, "disable_notification": "true" if silent else "false"}).encode()
     req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=data)
     with urllib.request.urlopen(req, timeout=20) as r:
         r.read()
+
+
+def latest_slot(times: list[str], now: datetime) -> datetime | None:
+    """Most recent summary time (Bangkok) at or before now, looking back up to 1 day."""
+    cands = []
+    for day in (now.date(), now.date() - timedelta(days=1)):
+        for t in times:
+            h, m = map(int, t.split(":"))
+            dt = datetime(day.year, day.month, day.day, h, m, tzinfo=BKK)
+            if dt <= now:
+                cands.append(dt)
+    return max(cands) if cands else None
 
 
 def alert_key(a: dict) -> str:
@@ -64,7 +76,8 @@ def main() -> None:
 
     mid, source = get_mid_rate()
     dime = mid + spread
-    now = datetime.now(BKK).strftime("%d/%m/%Y %H:%M")
+    now_dt = datetime.now(BKK)
+    now = now_dt.strftime("%d/%m/%Y %H:%M")
     print(f"{now} mid={mid:.4f} dime≈{dime:.4f} source={source}")
 
     if "--test" in sys.argv:
@@ -103,8 +116,33 @@ def main() -> None:
         elif rearmed and key in fired:
             del fired[key]  # rate moved away; ready to alert again next time
 
-    new_state = {"fired": fired}
-    if new_state != {"fired": state.get("fired", {})}:
+    # --- silent rate summary: first run after each summary time ---
+    summary = dict(state.get("summary", {}))
+    slot = latest_slot(cfg.get("summary_times", []), now_dt)
+    if slot:
+        slot_id = slot.strftime("%Y-%m-%d %H:%M")
+        if not summary.get("last_slot"):
+            summary["last_slot"] = slot_id  # first run ever: start from the next slot
+        elif summary["last_slot"] < slot_id:
+            prev = summary.get("last_rate")
+            change = f" ({dime - prev:+.2f} จากรอบก่อน)" if prev else ""
+            lines = []
+            for a in alerts:
+                t = float(a["target"])
+                dist = dime - t if a["when"] == "below" else t - dime
+                sym = "≤" if a["when"] == "below" else "≥"
+                lines.append(f"• เป้า {sym}{t:.2f}: " + ("✅ ถึงแล้ว" if dist <= 0 else f"ห่างอีก {dist:.2f} บาท"))
+            send_telegram(
+                f"📊 สรุปเรตรอบ {slot.strftime('%H:%M')} น.\n"
+                f"เรต Dime โดยประมาณ: {dime:.2f} บาท/USD{change}\n"
+                + ("\n".join(lines) + "\n" if lines else "")
+                + f"เช็กเมื่อ {now} น.",
+                silent=True,
+            )
+            summary = {"last_slot": slot_id, "last_rate": round(dime, 4)}
+
+    new_state = {"fired": fired, "summary": summary}
+    if new_state != state:
         STATE_FILE.write_text(json.dumps(new_state, ensure_ascii=False, indent=2) + "\n")
         print("state changed")
 
