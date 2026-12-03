@@ -2,7 +2,7 @@ name: Check USD/THB rate
 
 on:
   schedule:
-    - cron: "*/15 * * * *"     # ทุก 15 นาที (แก้ตรงนี้ถ้าต้องการเปลี่ยนความถี่)
+    - cron: "7,22,37,52 * * * *"  # ทุก 15 นาที (เลี่ยงนาทีลงตัวที่ GitHub คนใช้เยอะ)
   workflow_dispatch:
     inputs:
       test:
