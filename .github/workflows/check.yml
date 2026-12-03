@@ -1,0 +1,54 @@
+name: Check USD/THB rate
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"     # ทุก 15 นาที (แก้ตรงนี้ถ้าต้องการเปลี่ยนความถี่)
+    - cron: "0 1 * * 1"        # จันทร์ 08:00 น. ไทย: บันทึก heartbeat กันงานถูกปิดเมื่อ repo เงียบ 60 วัน
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "ส่งข้อความทดสอบไป Telegram"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: rate-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check rate
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.test }}" = "true" ]; then
+            python check_rate.py --test
+          else
+            python check_rate.py
+          fi
+
+      - name: Heartbeat
+        if: github.event.schedule == '0 1 * * 1'
+        run: date -u +"%Y-%m-%dT%H:%M:%SZ" > heartbeat.txt
+
+      - name: Save state
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A state.json heartbeat.txt 2>/dev/null || true
+          if ! git diff --cached --quiet; then
+            git commit -m "update alert state [skip ci]"
+            git pull --rebase && git push
+          fi
